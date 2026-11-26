@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.nextbench.data.firebase.FeedCursor
 import com.nextbench.data.firebase.FeedMode
 import com.nextbench.data.firebase.FeedOrderEntry
+import com.nextbench.data.firebase.FeedRefreshSignal
 import com.nextbench.data.firebase.FeedRepository
 import com.nextbench.data.firebase.PostVote
 import com.nextbench.data.model.Post
@@ -63,9 +64,22 @@ data class FeedUiState(
 @HiltViewModel
 class FeedViewModel @Inject constructor(
     private val repository: FeedRepository,
+    private val feedRefreshSignal: FeedRefreshSignal,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FeedUiState())
     val state: StateFlow<FeedUiState> = _state.asStateFlow()
+
+    init {
+        // The feed is callable-backed, not listener-backed, so a post written from another
+        // destination is invisible until the first page is loaded again. Reloading keeps the existing
+        // ordering/pagination contract and de-duplicates by id, so the new post lands in its correct
+        // server position without a restart and without duplicates.
+        viewModelScope.launch {
+            feedRefreshSignal.events.collect {
+                loadFirstPage(clearContent = false)
+            }
+        }
+    }
 
     private var viewer = FeedViewer()
     private var viewerSynced = false

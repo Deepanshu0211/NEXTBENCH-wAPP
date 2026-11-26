@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Provider
@@ -89,6 +90,10 @@ class AuthRepository @Inject constructor(
 
     private val auth get() = authProvider.get()
     private val refs get() = refsProvider.get()
+
+    /** Signup school list, cached briefly so reopening the auth screen does no network work. */
+    private var schoolsCache: List<School>? = null
+    private var schoolsCachedAt = 0L
     private val functions get() = functionsProvider.get()
     private val storage get() = storageProvider.get()
 
@@ -97,8 +102,12 @@ class AuthRepository @Inject constructor(
     } else {
         callbackFlow {
             var profileListener: ListenerRegistration? = null
+            // The last readable profile. A listener error keeps it instead of blanking the session,
+            // so the signed-in shell never loses the user's own data over one failed snapshot.
+            var lastUserData: UserData? = null
             val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
                 profileListener?.remove()
+                lastUserData = null
                 val user = firebaseAuth.currentUser
                 if (user == null) {
                     trySend(SessionState.SignedOut)
@@ -106,13 +115,18 @@ class AuthRepository @Inject constructor(
                     trySend(SessionState.Loading)
                     profileListener = refs.user(user.uid).addSnapshotListener { snapshot, error ->
                         if (error != null) {
-                            close(error)
+                            // Closing this flow on a listener error froze the UI on its last state:
+                            // every later auth change (most visibly sign-out) produced no new
+                            // emission, so the app kept showing a session Firebase had already
+                            // dropped. Report the partial state and keep listening instead.
+                            trySend(SessionState.SignedIn(firebaseUser = user, userData = lastUserData))
                             return@addSnapshotListener
                         }
+                        lastUserData = snapshot?.takeIf { it.exists() }?.toObject(UserData::class.java)
                         trySend(
                             SessionState.SignedIn(
                                 firebaseUser = user,
-                                userData = snapshot?.takeIf { it.exists() }?.toObject(UserData::class.java),
+                                userData = lastUserData,
                             ),
                         )
                     }
@@ -140,7 +154,19 @@ class AuthRepository @Inject constructor(
 
     suspend fun schools(): AuthResult<List<School>> = authResult {
         ensureConfigured()
-        refs.schools.orderBy("name").get().await().toObjects(School::class.java)
+        // This used to download the whole schools collection on every auth screen creation, which
+        // delayed signup on a cold start. Keep it bounded and reuse it for a few minutes.
+        schoolsCache?.let { cached ->
+            if (System.currentTimeMillis() - schoolsCachedAt < SchoolsCacheMillis) {
+                return@authResult cached
+            }
+        }
+        refs.schools.orderBy("name").limit(SchoolQueryLimit).get().await()
+            .toObjects(School::class.java)
+            .also { loaded ->
+                schoolsCache = loaded
+                schoolsCachedAt = System.currentTimeMillis()
+            }
     }
 
     suspend fun sendOtp(email: String): AuthResult<Unit> = authResult {
@@ -279,14 +305,20 @@ class AuthRepository @Inject constructor(
 
     suspend fun signOut(): AuthResult<Unit> = authResult {
         ensureConfigured()
-        auth.currentUser?.uid?.let { uid ->
-            runCatching {
-                refs.user(uid).update(
-                    mapOf(
-                        "online" to false,
-                        "lastSeen" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
+        val uid = auth.currentUser?.uid
+        // Signing out is a local, immediate operation. The presence heartbeat is a courtesy write,
+        // so it gets a short budget and its failure is ignored: a slow or unreachable backend must
+        // never leave the user stuck on "Signing out...".
+        if (uid != null) {
+            withTimeoutOrNull(PresenceWriteTimeoutMillis) {
+                runCatching {
+                    refs.user(uid).update(
+                        mapOf(
+                            "online" to false,
+                            "lastSeen" to FieldValue.serverTimestamp(),
+                        ),
+                    ).await()
+                }
             }
         }
         auth.signOut()
@@ -485,6 +517,9 @@ internal fun otpVerificationPayload(
     }
 }
 
+/** How long a best-effort presence write may delay an otherwise local sign-out. */
+private const val PresenceWriteTimeoutMillis = 3_500L
+
 private suspend fun <T> authResult(block: suspend () -> T): AuthResult<T> = try {
     AuthResult.Success(block())
 } catch (error: Exception) {
@@ -595,3 +630,7 @@ private class FirebaseConfigurationException : IllegalStateException(
 )
 
 private val OrganizationTypes = setOf("company", "school", "coaching", "ngo", "other")
+
+/** Signup school picker: bounded page size and short-lived cache. */
+private const val SchoolQueryLimit = 500L
+private const val SchoolsCacheMillis = 10 * 60 * 1000L

@@ -34,6 +34,10 @@ The end state is a Play-ready app that a large real-world audience can use safel
 
 Do not build an admin panel in the Android app. Administration and moderation dashboards are managed by the website. Android may expose ordinary user-facing report, block, safety, and moderation-result states, but not an admin console.
 
+Moderation authority is server-side, not client-side. `firestore.rules` only accepts `pending` from a client for `posts/{postId}`; `approved` is written by the website's `submitPost` callable or the `moderatePost` trigger, both with the Admin SDK. Do not reintroduce a client-computed status: the Android `PostModeration` helper that decided `approved`/`pending` locally was removed because a modified APK could approve its own content. The Android post path is call a `submitPost`, and only when that function is missing from the deployed build fall back to a direct `pending` write (never `approved`).
+
+The one sanctioned exception is an **entry point**: `app/admin/` verifies the signed `admin` custom claim (the same claim `firestore.rules` authorizes against, read from a forced ID-token refresh) and then opens the website's own `/admin` portal in the browser. It renders no moderation data, performs no moderation action, and never appends a token to the URL. Do not grow that screen into a console — reports, queues and approvals stay on the web.
+
 ## 2. Repositories and Sources of Truth
 
 ### Android repository

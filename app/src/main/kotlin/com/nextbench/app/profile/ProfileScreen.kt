@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -73,6 +74,9 @@ import com.nextbench.core.designsystem.NbPill
 import com.nextbench.core.designsystem.NbSkeletonBox
 import com.nextbench.core.designsystem.NbSkeletonLine
 import com.nextbench.core.designsystem.NbTextField
+import com.nextbench.app.links.PolicyLinkUnavailableMessage
+import com.nextbench.app.links.openTrustedNextBenchUrl
+import com.nextbench.app.links.url
 import com.nextbench.core.designsystem.NbToast
 import com.nextbench.core.designsystem.NbToastKind
 import com.nextbench.core.designsystem.NbToastState
@@ -110,10 +114,13 @@ fun ProfileScreen(
     onDismissDeleteAccountError: () -> Unit,
     resumeDeletion: Boolean = false,
     onDeleteAccountResumeDismissed: () -> Unit = {},
+    onOpenAdminPortal: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var policyLinkFailed by remember { mutableStateOf(false) }
     val profilePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(viewModel::prepareProfilePicture)
     }
@@ -167,6 +174,31 @@ fun ProfileScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+        if (policyLinkFailed) {
+            NbToast(
+                state = NbToastState(
+                    message = PolicyLinkUnavailableMessage,
+                    kind = NbToastKind.Error,
+                    visible = true,
+                ),
+                onDismiss = { policyLinkFailed = false },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+        // A failed sign-out used to close the confirmation sheet silently, which looks exactly
+        // like a button that does nothing. Say what failed and leave the session untouched.
+        val signOutFailure = signOutError
+        if (signOutFailure != null) {
+            NbToast(
+                state = NbToastState(
+                    message = signOutFailure,
+                    kind = NbToastKind.Error,
+                    visible = true,
+                ),
+                onDismiss = onDismissSignOutError,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 
     if (showSignOutSheet) {
@@ -206,6 +238,12 @@ fun ProfileScreen(
                 onOpenInvite = { showSettingsSheet = false; onOpenInvite() },
                 onOpenNotifications = { showSettingsSheet = false; onOpenNotifications() },
                 onEditProfile = { showSettingsSheet = false; viewModel.openEditor() },
+                onOpenPolicy = { document ->
+                    showSettingsSheet = false
+                    policyLinkFailed = !openTrustedNextBenchUrl(context, document.url())
+                },
+                onOpenAdminPortal = { showSettingsSheet = false; onOpenAdminPortal() },
+                showAdminPortal = state.user?.isAdmin == true,
                 onSignOut = { showSettingsSheet = false; showSignOutSheet = true },
                 onDeleteAccount = { showSettingsSheet = false; deleteConfirmation = ""; showDeleteAccountSheet = true },
             )

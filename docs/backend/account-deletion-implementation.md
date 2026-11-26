@@ -304,8 +304,12 @@ observe their own request status.)
 
 The client must exist before the store listing claims an in-app deletion path, and
 it must ship **after** the function is deployed (otherwise the menu entry fails).
-It is deliberately not implemented yet in this repository — adding a UI entry that
-calls a non-existent callable would be a release regression.
+**Update (Phase 2):** the callable *and* the cascade below are now implemented in the website repo
+(`functions/src/index.ts` + `functions/src/accountDeletion.ts`), and the Android client plus the
+public `/delete-account` page call it. It is **not deployed** yet: until the website's `default`
+Functions codebase is deployed, the in-app path fails with `not-found` and the app reports that
+failure rather than pretending success. See `docs/deployment/functions-ownership.md` for the
+deployment order.
 
 When the function is deployed:
 

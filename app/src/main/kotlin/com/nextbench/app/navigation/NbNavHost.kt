@@ -21,6 +21,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import com.nextbench.app.admin.AdminPortalScreen
 import com.nextbench.app.auth.AuthGate
 import com.nextbench.app.auth.AuthViewModel
 import com.nextbench.app.auth.requirementForRoute
@@ -305,7 +306,16 @@ fun NbNavHost(
                     onDismissDeleteAccountError = authViewModel::clearDeleteAccountError,
                     resumeDeletion = deletionPending,
                     onDeleteAccountResumeDismissed = authViewModel::clearPendingDeletion,
+                    onOpenAdminPortal = {
+                        navController.navigate(NbRoute.Admin.path) { launchSingleTop = true }
+                    },
                 )
+            }
+        }
+
+        composable(NbRoute.Admin.path) {
+            GuardedDestination(navController, NbRoute.Admin.path, authViewModel) {
+                AdminPortalScreen(onBack = { navController.popBackStack() })
             }
         }
 

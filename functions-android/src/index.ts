@@ -4,6 +4,7 @@ import { getMessaging, MulticastMessage } from "firebase-admin/messaging";
 import { initializeApp } from "firebase-admin/app";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { isMessageNotificationId, notificationPushPayload } from "./push";
 import {
   blockDocIds,
   blockedRecipientIds,
@@ -16,7 +17,16 @@ import {
 
 initializeApp();
 
-export * from "./search";
+// This codebase (`android-push`) owns ONLY Android push delivery: token registration/removal,
+// direct/club message pushes, and public-profile stats used by the app.
+//
+// It must not export `searchDiscovery` or any `searchTokens` write trigger: those belong to the
+// website's `default` codebase (`nextbench-1/functions/src/index.ts`), which has the block-aware
+// callable, the ranking and the token indexer. A previous `export * from "./search"` here duplicated
+// both, so deploying this codebase after the website would have overwritten the richer
+// implementation with a simpler one and created a second set of triggers on the same documents.
+// Deployed-state evidence and the safe deployment order are in
+// `docs/deployment/functions-ownership.md`.
 
 const db = getFirestore();
 const messaging = getMessaging();
@@ -317,6 +327,52 @@ export const notifyAndroidOnNewClubMessage = onDocumentCreated(
       batch.delete(db.collection("androidPushTokens").doc(tokenId(token)));
       await batch.commit();
     }));
+  },
+);
+
+/**
+ * Delivers a push for every notification document, not only chat messages.
+ *
+ * The website writes `notifications/*` documents for post activity, marketplace status, reviews,
+ * stories and account events, and the Android in-app list only refreshes while the app is open.
+ * Without this fan-out those notifications never reached a phone. Chat notifications are skipped
+ * because the two message triggers above already push them (their ids are `chat_*`/`club_*`).
+ */
+export const notifyAndroidOnNotification = onDocumentCreated(
+  "notifications/{notificationId}",
+  async (event) => {
+    const notificationId = event.params.notificationId;
+    const notification = event.data?.data();
+    if (!notificationId || !notification) return;
+    if (isMessageNotificationId(notificationId)) return;
+
+    const userId = stringValue(notification.userId);
+    if (!userId) return;
+
+    const userSnap = await db.collection("users").doc(userId).get();
+    const tokens = [...new Set(stringList(userSnap.data()?.androidFcmTokens))];
+    const payload = notificationPushPayload(notificationId, notification, tokens);
+    if (!payload) return;
+
+    const result = await messaging.sendEachForMulticast(payload);
+    const invalidTokens = result.responses
+      .map((response, index) => response.success
+        ? null
+        : { token: tokens[index], code: response.error?.code ?? "" })
+      .filter((value): value is { token: string; code: string } => value !== null)
+      .filter(({ code }) => code.includes("registration-token-not-registered") || code.includes("invalid-registration-token"));
+    if (invalidTokens.length === 0) return;
+
+    const batch = db.batch();
+    for (const { token } of invalidTokens) {
+      batch.set(
+        db.collection("users").doc(userId),
+        { androidFcmTokens: FieldValue.arrayRemove(token) },
+        { merge: true },
+      );
+      batch.delete(db.collection("androidPushTokens").doc(tokenId(token)));
+    }
+    await batch.commit();
   },
 );
 

@@ -44,6 +44,8 @@ data class CreateUiState(
     val progress: PostUploadProgress? = null,
     val error: String? = null,
     val publishedPostId: String? = null,
+    /** True when the backend queued the post for review instead of publishing it. */
+    val publishedPending: Boolean = false,
 ) {
     val hasDraft: Boolean get() = title.isNotBlank() || content.isNotBlank() || images.isNotEmpty()
     val canPublish: Boolean
@@ -143,9 +145,12 @@ class CreateViewModel @Inject constructor(
                 ),
                 onProgress = { progress -> _state.update { it.copy(progress = progress) } },
             ).fold(
-                onSuccess = { postId ->
+                onSuccess = { published ->
                     snapshot.images.forEach { it.file.delete() }
-                    _state.value = CreateUiState(publishedPostId = postId)
+                    _state.value = CreateUiState(
+                        publishedPostId = published.id,
+                        publishedPending = !published.approved,
+                    )
                 },
                 onFailure = { error ->
                     _state.update { it.copy(isPublishing = false, progress = null, error = error.createMessage()) }

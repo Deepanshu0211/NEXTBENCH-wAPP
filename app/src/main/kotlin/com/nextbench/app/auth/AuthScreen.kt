@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -1226,6 +1227,8 @@ private fun AuthReauthNotice() {
 internal fun Exception.authMessage(): String = when (this) {
     is NoCredentialException ->
         "No Google account is available on this device. Add one in Android Settings and try again."
+    is GetCredentialProviderConfigurationException ->
+        "Google sign-in is unavailable on this device. Update Google Play services and try again."
     else -> message
         ?.takeIf(String::isNotBlank)
         ?: "Google sign-in could not start. Please try again."

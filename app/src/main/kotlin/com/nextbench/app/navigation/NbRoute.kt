@@ -22,6 +22,7 @@ sealed class NbRoute(val path: String) {
 
     data object Search : NbRoute("search")
     data object Notifications : NbRoute("notifications")
+    data object Admin : NbRoute("admin")
     data object Wishlist : NbRoute("wishlist")
     data object Sell : NbRoute("sell")
     data object EditItem : NbRoute("edit-item/{productId}")

@@ -1,35 +1,65 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Simplified single-color version of the website's circular NextBench mark. -->
+
+    <!-- Brand ring: pink -> violet -> teal, matching the current NextBench logo. -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M54,24 A30,30 0,1 1,33,75"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M54,28 A26,26 0 1,1 53.9,28"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="7" />
+        android:strokeWidth="5.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="72"
+                android:endY="36"
+                android:startX="36"
+                android:startY="72"
+                android:type="linear">
+                <item
+                    android:color="#FF2D6F"
+                    android:offset="0" />
+                <item
+                    android:color="#A78BFA"
+                    android:offset="0.5" />
+                <item
+                    android:color="#38D6A0"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Down-left arrow of the brand zigzag. -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M29,69 L33,76 L40,72"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M57,44 L57,50 L48,60.5"
+        android:strokeColor="#FF3B78"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="7" />
+        android:strokeWidth="5.5" />
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M40,64 L49,43 L58,61 L68,48"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M55,58.5 L48.4,61 L48.8,54.2"
+        android:strokeColor="#FF3B78"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="8" />
+        android:strokeWidth="5.5" />
+
+    <!-- Up-right arrow of the brand zigzag. -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M64,43 L71,47 L69,55"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M47,64 L56,52 L65.5,42"
+        android:strokeColor="#38D6A0"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="7" />
+        android:strokeWidth="5.5" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M59,42.6 L65.6,41.6 L64,48.4"
+        android:strokeColor="#38D6A0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.5" />
 </vector>

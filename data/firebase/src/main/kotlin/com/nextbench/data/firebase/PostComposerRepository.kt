@@ -28,20 +28,34 @@ data class PostUploadProgress(
     val fraction: Float get() = if (total == 0) 0f else completed.toFloat() / total
 }
 
+/**
+ * What the server stored.
+ *
+ * `approved` means the post is live; `pending` means it is queued for review (media posts always
+ * are, because the backend cannot inspect an image). The client never decides this.
+ */
+data class PublishedPost(val id: String, val approved: Boolean)
+
+internal const val PostStatusPending = "pending"
+internal const val PostStatusApproved = "approved"
+
 @Singleton
 class PostComposerRepository @Inject constructor(
     private val authProvider: Provider<FirebaseAuth>,
     private val refsProvider: Provider<FirestoreRefs>,
+    private val functionsProvider: Provider<NbFunctions>,
     private val uploader: CloudinaryUploader,
+    private val feedRefreshSignal: FeedRefreshSignal,
 ) {
     private val auth get() = authProvider.get()
     private val refs get() = refsProvider.get()
+    private val functions get() = functionsProvider.get()
 
     suspend fun publish(
         user: UserData,
         draft: NewPostDraft,
         onProgress: suspend (PostUploadProgress) -> Unit = {},
-    ): Result<String> = runCatching {
+    ): Result<PublishedPost> = runCatching {
         ensureConfigured()
         requireAuthenticated(user.uid)
         validateDraft(user, draft)
@@ -57,16 +71,34 @@ class PostComposerRepository @Inject constructor(
         }
 
         val anonymous = draft.type == PostType.Confession.raw && draft.anonymous
-        val postRef = refs.posts.document()
-        postRef.set(
-            newPostPayload(
-                user = user,
-                draft = draft,
-                uploads = imageUploads,
-                anonymous = anonymous,
-            ),
-        ).await()
-        postRef.id
+        val submission = postSubmissionPayload(
+            user = user,
+            draft = draft,
+            uploads = imageUploads,
+            anonymous = anonymous,
+        )
+
+        // The status is the backend's decision. Falling back to a direct write is safe because a
+        // client may only create a `pending` post (Firestore rules), and the `moderatePost` trigger
+        // promotes clean text posts — the app can never publish unmoderated content on its own.
+        val published = runCatching { functions.submitPost(submission) }.getOrElse { error ->
+            if (!isMissingFunctionFailure(error)) throw error
+            val postRef = refs.posts.document()
+            postRef.set(
+                newPostPayload(
+                    user = user,
+                    draft = draft,
+                    uploads = imageUploads,
+                    anonymous = anonymous,
+                ),
+            ).await()
+            PublishedPost(id = postRef.id, approved = false)
+        }
+
+        // The feed is callable-backed rather than listener-backed, so it has to be told that the
+        // first page is stale. Fired only after the write succeeded.
+        feedRefreshSignal.notifyContentPublished()
+        published
     }
 
     private fun validateDraft(user: UserData, draft: NewPostDraft) {
@@ -115,6 +147,39 @@ enum class PostPrivacy(val raw: String, val label: String) {
     Private("private", "Friends only"),
 }
 
+/**
+ * The payload sent to the `submitPost` callable.
+ *
+ * It deliberately contains no `status` and no author identity: both are owned by the backend. That
+ * is the property the contract test asserts.
+ */
+internal fun postSubmissionPayload(
+    user: UserData,
+    draft: NewPostDraft,
+    uploads: List<CloudinaryResult>,
+    anonymous: Boolean = draft.type == PostType.Confession.raw && draft.anonymous,
+): Map<String, Any?> = buildMap {
+    put("title", draft.title.trim())
+    put("content", draft.content.trim())
+    put("type", draft.type)
+    put("privacy", draft.privacy)
+    put("isAnonymous", anonymous)
+    put("personaName", if (anonymous) user.anonymousPersonaName else null)
+    put("city", user.city)
+    put("imageUrls", uploads.map(CloudinaryResult::url))
+    put("imageWidth", uploads.firstOrNull()?.width)
+    put("imageHeight", uploads.firstOrNull()?.height)
+    put(
+        "imagesDetailed",
+        uploads.map { upload -> mapOf("url" to upload.url, "w" to upload.width, "h" to upload.height) },
+    )
+}
+
+/**
+ * The document written only when `submitPost` is not deployed.
+ *
+ * `status` is always `pending`: an unapproved client must never be able to write `approved`.
+ */
 internal fun newPostPayload(
     user: UserData,
     draft: NewPostDraft,
@@ -137,7 +202,7 @@ internal fun newPostPayload(
         put("authorId", user.uid)
         put("authorName", if (anonymous) user.anonymousPersonaName?.takeIf(String::isNotBlank) ?: "Anonymous" else user.name.ifBlank { "Student" })
         put("authorProfilePicture", if (anonymous) null else user.profilePicture)
-        put("status", "pending")
+        put("status", PostStatusPending)
         put("privacy", draft.privacy)
         put("imageUrls", imageUrls)
         put("imageWidth", uploads.firstOrNull()?.width)

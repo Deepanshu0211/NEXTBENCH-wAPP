@@ -16,12 +16,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nextbench.core.designsystem.NbButton
 import com.nextbench.core.designsystem.NbButtonVariant
 import com.nextbench.core.designsystem.NbDimens
 import com.nextbench.core.designsystem.NbIcons
 import com.nextbench.core.designsystem.NbTheme
+import com.nextbench.app.links.PolicyDocument
 import com.nextbench.data.model.UserData
 
 @Composable
@@ -34,6 +36,9 @@ internal fun ProfileSettingsSheet(
     onOpenInvite: () -> Unit,
     onOpenNotifications: () -> Unit,
     onEditProfile: () -> Unit,
+    onOpenPolicy: (PolicyDocument) -> Unit,
+    onOpenAdminPortal: () -> Unit,
+    showAdminPortal: Boolean,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
 ) {
@@ -67,6 +72,16 @@ internal fun ProfileSettingsSheet(
         SettingsActionRow(NbIcons.Bookmark, "Saved posts", onOpenSaved)
         SettingsActionRow(NbIcons.Share, "Invite friends", onOpenInvite)
         SettingsActionRow(NbIcons.Bell, "Notifications", onOpenNotifications)
+        // Policy documents open the official website pages in the browser, so the policies can be
+        // updated on the web without shipping an app release.
+        Text("Legal", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.inkMuted)
+        SettingsActionRow(NbIcons.FileText, PolicyDocument.Terms.label) { onOpenPolicy(PolicyDocument.Terms) }
+        SettingsActionRow(NbIcons.Shield, PolicyDocument.Privacy.label) { onOpenPolicy(PolicyDocument.Privacy) }
+        SettingsActionRow(NbIcons.Archive, PolicyDocument.DataStorage.label) { onOpenPolicy(PolicyDocument.DataStorage) }
+        if (showAdminPortal) {
+            // Entry point only; the destination re-verifies the signed admin claim before linking out.
+            SettingsActionRow(NbIcons.Shield, "Admin portal", onOpenAdminPortal)
+        }
         Text("Account and privacy controls stay synced with the website.", style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted)
         NbButton("Sign out", onClick = onSignOut, modifier = Modifier.fillMaxWidth(), variant = NbButtonVariant.Ghost)
         // Destructive and irreversible, so it is visually separated from everyday actions and

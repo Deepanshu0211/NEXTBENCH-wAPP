@@ -61,6 +61,19 @@ the deployment steps and their prerequisites are in
       objects; idempotent migration + separately scoped purge;
       see `docs/security/organization-document-hardening.md`.
 - [x] **Club consistency** — block-aware club messages, role-scoped club update rules.
+- [x] **Google sign-in reliability** — authorized-accounts-first credential request with a full
+      device account-picker fallback, so first-time and returning users both get an account list;
+      cancellation and provider-configuration failures get their own copy.
+- [x] **Search fetch fallback** — `searchDiscovery` remains the primary path; a missing/undeployed
+      callable falls back to direct reads of the same `searchTokens` / `status` / `school` contract.
+- [x] **Feed refresh after publishing** — `FeedRefreshSignal` reloads the first feed page after a
+      successful write, and post status now mirrors the website's moderation rule (clean text-only
+      posts are `approved`; media posts stay `pending` for review).
+- [x] **Policy links** — Terms, Privacy Policy and Data Storage Policy open the website's real
+      routes (`/terms`, `/privacy`, `/transparency`) with an exact-host allowlist.
+- [x] **Admin portal entry point** — settings entry that verifies the signed `admin` claim and then
+      opens the website's existing `/admin` portal; no moderation UI in Android.
+- [x] **Post reporting** — the shared report sheet is reachable from post detail as well as profiles.
 - [x] **Tests/rules/functions** — Android unit tests, Firestore rules suite, Storage rules suite,
       website unit suite, functions build, push-function tests (numbers in §F).
 
@@ -136,6 +149,40 @@ Build environment: `export ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"; export ANDR
   `predeploy` rebuilds it, but keep it regenerated when `functions/src` changes.
 - No live Cloudinary purge has ever been executed (no credentials locally); the purge scripts are
   unit-tested only.
+
+## G2. Phase 2 — security audit, integration and release stabilization
+
+Done locally (not deployed):
+
+- **Post moderation is now server-owned.** `firestore.rules` accepts only `status == 'pending'` from
+  a client and rejects client-written `moderationFlagged`/`moderationReason`. The website's
+  `functions/src/postPayload.ts` + `moderation.ts` build and validate the document, derive the author
+  from the token profile, and decide the status; `submitPost` (callable) stores it with the Admin
+  SDK, and the extended `moderatePost` trigger promotes clean `pending` posts (direct-write
+  convergence) while still demoting banned text. Media posts stay `pending` (`AUTO_APPROVE_MEDIA =
+  false`) because the backend cannot inspect an image — this is a deliberate tightening of the old
+  browser behaviour, where the image check was a stub that always passed.
+- **Android no longer computes a status.** `PostModeration.kt` was removed; `PostComposerRepository`
+  calls `submitPost` and falls back to a direct `pending` write only when the function is missing.
+- **`requestAccountDeletion` did not exist anywhere in the backend** (the deployed project and the
+  website source both lacked it, though `docs/backend/account-deletion-implementation.md` described
+  it). Implemented in `functions/src/index.ts` + `accountDeletion.ts` with the documented cascade,
+  recent-sign-in gate and idempotency; `deletionRequests` is server-only in the rules.
+- **Functions ownership fixed.** `functions-android` no longer exports `searchDiscovery` or token
+  triggers (`src/search.ts` deleted); the website's `default` codebase owns search. See
+  `docs/deployment/functions-ownership.md` for deployed-state evidence and the safe deploy order.
+- **Search token parity.** The Android fallback asked for 15-character tokens while the indexer
+  stores prefixes up to 10, and its tokeniser did not strip diacritics or split punctuation like the
+  indexer; both are now identical, with tests.
+- **Deployed-state gap (not a code bug, but it breaks search and deletion today):** the project has
+  no `index*SearchTokens` triggers, no `requestAccountDeletion`, no `createProductReview`,
+  no `getRecommendedProducts`. Deploying the website's current `default` codebase fixes them;
+  `scripts/backfill-search-tokens.mjs` then reindexes existing documents.
+
+Verified: website `tsc --noEmit`, `vite build`, 30 website unit tests, 18 functions tests, rendered
+route checks in Chromium (`/terms`, `/privacy`, `/transparency`, `/delete-account`, `/admin` →
+`/login`), Android 311 unit tests, lint 0 errors, debug APK. Not verified: anything against live
+Firebase (no `app/google-services.json`), on-device flows (no device/emulator).
 
 ## H. What a future AI coding agent should read first
 

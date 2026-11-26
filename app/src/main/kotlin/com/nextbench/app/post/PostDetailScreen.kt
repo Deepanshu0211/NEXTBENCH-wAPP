@@ -67,7 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nextbench.app.feed.PostCardBody
+import com.nextbench.app.report.ReportSheet
+import com.nextbench.app.report.ReportViewModel
 import com.nextbench.data.firebase.PostVote
+import com.nextbench.data.model.ReportContentType
 import com.nextbench.data.model.PostReply
 import com.nextbench.data.model.UserData
 import com.nextbench.core.common.formatRelativeTime
@@ -97,8 +100,10 @@ fun PostDetailScreen(
     onVerify: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PostDetailViewModel = hiltViewModel(),
+    reportViewModel: ReportViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val reportState by reportViewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val composerFocusRequester = remember { FocusRequester() }
     var accessRequest by remember { mutableStateOf<DetailAccessRequest?>(null) }
@@ -161,6 +166,10 @@ fun PostDetailScreen(
             }
         },
         onOpenAttachment = { url -> openExternal(context, url) },
+        onReport = reportViewModel::open,
+        canReport = viewer.signedIn &&
+            state.post?.authorId?.isNotBlank() == true &&
+            state.post?.authorId != user?.uid,
         composerFocusRequester = composerFocusRequester,
         modifier = modifier,
     )
@@ -171,6 +180,26 @@ fun PostDetailScreen(
             onDismiss = { viewModel.dismissNotice(notice.id) },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+
+    if (reportState.open) {
+        val reportedPost = state.post
+        if (reportedPost != null) {
+            ReportSheet(
+                title = "Report this post",
+                state = reportState,
+                onSelectReason = reportViewModel::selectReason,
+                onNotesChange = reportViewModel::updateNotes,
+                onSubmit = {
+                    reportViewModel.submit(
+                        reporterId = user?.uid.orEmpty(),
+                        contentType = ReportContentType.Post,
+                        contentId = reportedPost.id,
+                    )
+                },
+                onDismiss = reportViewModel::dismiss,
+            )
+        }
     }
 
     accessRequest?.let { request ->
@@ -211,6 +240,8 @@ private fun PostDetailContent(
     onTextChanged: (String) -> Unit,
     onSubmitReply: () -> Unit,
     onOpenAttachment: (String) -> Unit,
+    onReport: () -> Unit,
+    canReport: Boolean,
     composerFocusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
@@ -271,6 +302,24 @@ private fun PostDetailContent(
                                     onSave = onSave,
                                     expanded = true,
                                 )
+                            }
+                        }
+
+                        if (canReport) {
+                            item(key = "post_report") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = NbDimens.space16),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    Text(
+                                        text = "Report post",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = NbTheme.colors.inkMuted,
+                                        modifier = Modifier
+                                            .clickable(onClick = onReport)
+                                            .padding(vertical = NbDimens.space8, horizontal = NbDimens.space4),
+                                    )
+                                }
                             }
                         }
 

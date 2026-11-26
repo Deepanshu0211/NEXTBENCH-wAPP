@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 enum class OtpMode { Login, Signup }
@@ -289,7 +290,12 @@ class AuthViewModel @Inject constructor(
      */
     private suspend fun performSignOut(): AuthResult<Unit> {
         (session.value as? SessionState.SignedIn)?.firebaseUser?.uid?.let { uid ->
-            notificationRepository.removeMessagingToken(uid)
+            // Push-token removal is remote bookkeeping that has to happen while the session is
+            // still valid. It is time-boxed so a missing push function or a slow network cannot
+            // hold the user on the sign-out spinner: the local sign-out below always runs.
+            withTimeoutOrNull(TokenRemovalTimeoutMillis) {
+                notificationRepository.removeMessagingToken(uid)
+            }
         }
         return repository.signOut()
     }
@@ -333,6 +339,11 @@ class AuthViewModel @Inject constructor(
                 is AuthResult.Failure -> Unit // Signup can still show a manual school field.
             }
         }
+    }
+
+    private companion object {
+        /** Upper bound on the best-effort push-token cleanup that runs before sign-out. */
+        const val TokenRemovalTimeoutMillis = 4_000L
     }
 
     private fun signupFailure(snapshot: AuthUiState): AuthFailure? {

@@ -22,6 +22,20 @@ class NbFunctions @Inject constructor(
     private suspend fun callMap(name: String, data: Any = emptyMap<String, Any?>()): Map<String, Any?> =
         call(name, data).asStringMap()
 
+    /**
+     * Server-authoritative post creation.
+     *
+     * The backend validates the payload, derives the author from the signed-in profile, and decides
+     * the stored `status`; a client may no longer create an `approved` post (Firestore rules only
+     * admit `pending` from a client). The returned status is what the UI must show.
+     */
+    suspend fun submitPost(post: Map<String, Any?>): PublishedPost {
+        val response = callMap("submitPost", mapOf("post" to post))
+        val id = response["id"]?.toString().orEmpty()
+        check(id.isNotBlank()) { "The post could not be saved. Try again." }
+        return PublishedPost(id = id, approved = response["status"] == PostStatusApproved)
+    }
+
     suspend fun createNotification(params: Map<String, Any?>): Map<String, Any?> =
         callMap("createNotification", params)
 
@@ -114,6 +128,26 @@ class NbFunctions @Inject constructor(
  */
 internal fun accountDeletionRequestPayload(confirmation: String): Map<String, Any?> =
     mapOf("confirmation" to confirmation.trim())
+
+/**
+ * True when a callable failure means "this function is not in the deployed Functions build".
+ *
+ * Only this class of failure may take a fallback path. Permission, validation, authentication and
+ * transport failures are real errors and must be reported to the user instead of being masked by a
+ * different code path.
+ */
+internal fun isMissingFunctionFailure(error: Throwable): Boolean {
+    val raw = error.message.orEmpty()
+    return MissingFunctionMarkers.any { marker -> raw.contains(marker, ignoreCase = true) }
+}
+
+private val MissingFunctionMarkers = listOf(
+    "NOT_FOUND",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "function not found",
+    "not deployed",
+)
 
 internal fun Any?.asStringMap(): Map<String, Any?> =
     (this as? Map<*, *>)?.entries?.associate { (key, value) -> key.toString() to value }.orEmpty()
