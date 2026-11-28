@@ -42,6 +42,7 @@ class SearchViewModel @Inject constructor(
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
     private var viewer: UserData? = null
+    private var viewerSynced = false
     private var searchJob: Job? = null
     private var generation = 0L
 
@@ -54,7 +55,10 @@ class SearchViewModel @Inject constructor(
     }
 
     fun syncViewer(user: UserData?) {
-        if (viewer?.uid == user?.uid && viewer?.school == user?.school && viewer?.city == user?.city) return
+        // Without the synced flag, a signed-out first call (null -> null) matched "unchanged"
+        // and the pre-query discovery sections never loaded.
+        if (viewerSynced && viewer?.uid == user?.uid && viewer?.school == user?.school && viewer?.city == user?.city) return
+        viewerSynced = true
         viewer = user
         if (state.value.query.isBlank()) search()
     }
