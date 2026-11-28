@@ -97,7 +97,7 @@ class PostComposerRepository @Inject constructor(
 
         // The feed is callable-backed rather than listener-backed, so it has to be told that the
         // first page is stale. Fired only after the write succeeded.
-        feedRefreshSignal.notifyContentPublished()
+        feedRefreshSignal.notifyContentPublished(approvedPostId = published.id.takeIf { published.approved })
         published
     }
 

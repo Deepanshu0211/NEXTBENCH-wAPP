@@ -75,8 +75,8 @@ class FeedViewModel @Inject constructor(
         // ordering/pagination contract and de-duplicates by id, so the new post lands in its correct
         // server position without a restart and without duplicates.
         viewModelScope.launch {
-            feedRefreshSignal.events.collect {
-                loadFirstPage(clearContent = false)
+            feedRefreshSignal.events.collect { event ->
+                loadFirstPage(clearContent = false, pinPostId = event.approvedPostId)
             }
         }
     }
@@ -123,7 +123,7 @@ class FeedViewModel @Inject constructor(
 
     fun refresh() = loadFirstPage(clearContent = false)
 
-    private fun loadFirstPage(clearContent: Boolean) {
+    private fun loadFirstPage(clearContent: Boolean, pinPostId: String? = null) {
         pageJob?.cancel()
         cursor = null
         val generation = ++contentGeneration
@@ -159,6 +159,16 @@ class FeedViewModel @Inject constructor(
                             hasMore = viewer.signedIn && page.hasMorePosts,
                             initialError = null,
                         )
+                    }
+                    // The ranked first page may not include a post that was approved seconds ago.
+                    // Pin the author's own approved post so publishing visibly lands in For You.
+                    val pinId = pinPostId?.takeIf {
+                        viewer.signedIn && state.value.mode == FeedMode.ForYou && state.value.posts.none { post -> post.id == it }
+                    }
+                    if (pinId != null) {
+                        repository.loadPublishedPost(pinId).onSuccess { post ->
+                            if (generation == contentGeneration) _state.update { it.withPublishedPost(post) }
+                        }
                     }
                 },
                 onFailure = { error ->
@@ -414,6 +424,17 @@ internal fun previewVote(
         vote = nextVote,
         upvoted = upvoted,
         downvoted = downvoted,
+    )
+}
+
+internal fun FeedUiState.withPublishedPost(post: Post): FeedUiState {
+    if (post.id.isBlank()) return this
+    val entry = FeedOrderEntry(id = post.id, type = "post")
+    return copy(
+        posts = listOf(post) + posts.filterNot { it.id == post.id },
+        feedOrder = listOf(entry) + feedOrder.filterNot { it.type == entry.type && it.id == entry.id },
+        isInitialLoading = false,
+        initialError = null,
     )
 }
 
