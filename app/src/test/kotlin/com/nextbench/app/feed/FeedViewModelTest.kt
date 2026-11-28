@@ -156,4 +156,29 @@ class FeedViewModelTest {
         assertFalse(preview.upvoted)
         assertTrue(preview.downvoted)
     }
+
+    @Test
+    fun `published post is placed first without duplicating an existing copy`() {
+        val state = FeedUiState(
+            posts = listOf(Post(id = "old"), Post(id = "new", upvotesCount = 0)),
+            feedOrder = listOf(
+                FeedOrderEntry("old", "post"),
+                FeedOrderEntry("new", "post"),
+                FeedOrderEntry("new", "product"),
+            ),
+            isInitialLoading = true,
+            initialError = "Nothing yet",
+        )
+
+        val next = state.withPublishedPost(Post(id = "new", upvotesCount = 1))
+
+        assertEquals(listOf("new", "old"), next.posts.map(Post::id))
+        assertEquals(1, next.posts.first().upvotesCount)
+        assertEquals(
+            listOf(FeedOrderEntry("new", "post"), FeedOrderEntry("old", "post"), FeedOrderEntry("new", "product")),
+            next.feedOrder,
+        )
+        assertFalse(next.isInitialLoading)
+        assertNull(next.initialError)
+    }
 }

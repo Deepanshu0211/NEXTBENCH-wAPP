@@ -78,6 +78,18 @@ class FeedRepository @Inject constructor(
         response.toFeedPage().also { page -> postCache.putAll(page.posts) }
     }
 
+    /** Reads one post the current user just published; only approved posts are returned. */
+    suspend fun loadPublishedPost(postId: String): Result<Post> = runCatching {
+        ensureConfigured()
+        require(postId.isNotBlank()) { "Missing post id." }
+        val snapshot = refs.post(postId).get().await()
+        val post = snapshot.data?.plus("id" to snapshot.id)?.toPost()
+            ?.takeIf { it.status == PostStatusApproved }
+            ?: throw FirebaseFirestoreException("Post is not available yet.", FirebaseFirestoreException.Code.NOT_FOUND)
+        postCache.put(post)
+        post
+    }
+
     suspend fun loadInteractions(uid: String): Result<FeedInteractions> = runCatching {
         ensureConfigured()
         require(uid.isNotBlank()) { "Sign in to load post interactions." }

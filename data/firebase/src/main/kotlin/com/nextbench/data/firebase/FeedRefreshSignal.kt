@@ -15,22 +15,26 @@ import kotlinx.coroutines.flow.asSharedFlow
  * Without a shared signal the feed kept showing the page it loaded before the post existed, so a
  * freshly published post only appeared after an app restart or a manual refresh.
  *
- * The signal carries no payload: it only says "reload the first page". That keeps it free of
- * personal data and lets the feed keep its existing pagination, ordering and de-duplication.
+ * The signal says "reload the first page". When the server approved the new post outright it also
+ * carries that post id, because the ranked first page may not include a brand-new post; the feed
+ * then pins it for its author. Pending (moderation-queued) posts never carry an id, so the client
+ * cannot make unreviewed content look live.
  * Emission never suspends the publish path (extra buffer of one, oldest dropped), because a post
  * that was written successfully must not fail just because no feed is listening.
  */
 @Singleton
 class FeedRefreshSignal @Inject constructor() {
-    private val _events = MutableSharedFlow<Unit>(
+    private val _events = MutableSharedFlow<FeedRefresh>(
         replay = 0,
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    val events: SharedFlow<Unit> = _events.asSharedFlow()
+    val events: SharedFlow<FeedRefresh> = _events.asSharedFlow()
 
-    fun notifyContentPublished() {
-        _events.tryEmit(Unit)
+    fun notifyContentPublished(approvedPostId: String? = null) {
+        _events.tryEmit(FeedRefresh(approvedPostId?.takeIf(String::isNotBlank)))
     }
 }
+
+data class FeedRefresh(val approvedPostId: String? = null)
